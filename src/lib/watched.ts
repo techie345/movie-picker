@@ -68,12 +68,18 @@ export function loadWatched(): WatchedEntry[] {
 export function saveWatched(entries: WatchedEntry[]): boolean {
   if (typeof window === "undefined") return false;
   const next = entries.slice(0, MAX_WATCHED_ENTRIES);
+  const raw = JSON.stringify(next);
   cachedWatched = next;
+  cachedRaw = raw;
   let saved = true;
   try {
-    window.localStorage.setItem(WATCHED_STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(WATCHED_STORAGE_KEY, raw);
+    cacheIsOverride = false;
   } catch {
+    // Storage full/unavailable: keep the in-memory cache authoritative
+    // for this session instead of reverting to the stale stored value.
     saved = false;
+    cacheIsOverride = true;
   }
   window.dispatchEvent(new Event(WATCHED_CHANGED_EVENT));
   return saved;
@@ -85,11 +91,27 @@ export const WATCHED_CHANGED_EVENT = "movie-picker:watched-changed";
 
 const EMPTY_WATCHED: WatchedEntry[] = [];
 let cachedWatched: WatchedEntry[] | null = null;
+let cachedRaw: string | null = null;
+let cacheIsOverride = false;
 
-/** Snapshot for useSyncExternalStore; stable reference between changes. */
+/**
+ * Snapshot for useSyncExternalStore; stable reference between changes.
+ * Re-reads storage when it was changed behind our back (e.g. cleared
+ * in devtools or by another script in the same tab).
+ */
 export function getWatchedSnapshot(): WatchedEntry[] {
   if (typeof window === "undefined") return EMPTY_WATCHED;
-  if (cachedWatched === null) cachedWatched = loadWatched();
+  if (cacheIsOverride && cachedWatched !== null) return cachedWatched;
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(WATCHED_STORAGE_KEY);
+  } catch {
+    return cachedWatched ?? EMPTY_WATCHED;
+  }
+  if (cachedWatched === null || raw !== cachedRaw) {
+    cachedWatched = parseWatched(raw);
+    cachedRaw = raw;
+  }
   return cachedWatched;
 }
 
@@ -103,6 +125,8 @@ export function subscribeWatched(onStoreChange: () => void): () => void {
   const onStorage = (e: StorageEvent) => {
     if (e.key !== WATCHED_STORAGE_KEY) return;
     cachedWatched = parseWatched(e.newValue);
+    cachedRaw = e.newValue;
+    cacheIsOverride = false;
     onStoreChange();
   };
   window.addEventListener("storage", onStorage);

@@ -94,15 +94,23 @@ src/
 ## Scripts
 
 ```bash
-npm run dev     # development server
-npm run build   # production build
-npm run start   # serve the production build
-npm run lint    # ESLint
+npm run dev            # development server
+npm run build          # production build
+npm run start          # serve the production build
+npm run lint           # ESLint
+npm test               # Vitest suite (unit + component tests)
+npm run test:coverage  # Vitest with coverage report
 ```
+
+Tests live next to the code they cover (`*.test.ts(x)`): the watched
+localStorage store, shared media helpers, the Jellyfin client (SDK
+mocked), the picker service, the API controllers and route handlers,
+and the `MoviePicker` component (fetch mocked, jsdom).
 
 ## Deployment
 
 A `Dockerfile` (Node 26, standalone Next.js output) is included, and
 pushes to `main` build and push `ghcr.io/<owner>/movie-picker` images
-(`latest` + commit SHA) via GitHub Actions. Pull requests run lint and
-build checks. Pass the `JELLYFIN_*` variables to the container at runtime.
+(`latest` + commit SHA) via GitHub Actions. Pull requests run lint,
+test, and build checks. Pass the `JELLYFIN_*` variables to the container
+at runtime.
