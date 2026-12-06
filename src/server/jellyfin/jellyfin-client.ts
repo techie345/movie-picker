@@ -6,6 +6,7 @@ import { ItemFields } from "@jellyfin/sdk/lib/generated-client/models/item-field
 import { ItemSortBy } from "@jellyfin/sdk/lib/generated-client/models/item-sort-by";
 import { SortOrder } from "@jellyfin/sdk/lib/generated-client/models/sort-order";
 import type { MediaItem, MediaKind } from "@/lib/media";
+import { getRequestLogger } from "../logging/api-logging";
 
 /**
  * Low-level Jellyfin access: config, SDK setup, raw library fetch and
@@ -56,23 +57,41 @@ function toMediaItem(item: BaseItemDto, kind: MediaKind): MediaItem | null {
 
 /** Fetch every movie ("movie") or TV show/series ("series") in the library. */
 export async function fetchItems(kind: MediaKind): Promise<MediaItem[]> {
-  const { userId } = getConfig();
-  const libraryApi = getLibraryApi(createJellyfinApi());
+  const log = getRequestLogger().child({ component: "jellyfin" });
+  const startedAt = Date.now();
+  try {
+    const { userId } = getConfig();
+    const libraryApi = getLibraryApi(createJellyfinApi());
 
-  const { data } = await libraryApi.getItems({
-    userId: userId || undefined,
-    includeItemTypes: [
-      kind === "series" ? BaseItemKind.Series : BaseItemKind.Movie,
-    ],
-    recursive: true,
-    fields: [ItemFields.Genres, ItemFields.Overview],
-    sortBy: [ItemSortBy.SortName],
-    sortOrder: [SortOrder.Ascending],
-  });
+    log.debug({ kind }, "jellyfin library fetch started");
+    const { data } = await libraryApi.getItems({
+      userId: userId || undefined,
+      includeItemTypes: [
+        kind === "series" ? BaseItemKind.Series : BaseItemKind.Movie,
+      ],
+      recursive: true,
+      fields: [ItemFields.Genres, ItemFields.Overview],
+      sortBy: [ItemSortBy.SortName],
+      sortOrder: [SortOrder.Ascending],
+    });
 
-  return (data.Items ?? [])
-    .map((item) => toMediaItem(item, kind))
-    .filter((item): item is MediaItem => item !== null);
+    const items = (data.Items ?? [])
+      .map((item) => toMediaItem(item, kind))
+      .filter((item): item is MediaItem => item !== null);
+    log.debug(
+      { kind, itemCount: items.length, durationMs: Date.now() - startedAt },
+      "jellyfin library fetch completed"
+    );
+    return items;
+  } catch (err) {
+    // Re-logged (not swallowed): callers/controllers turn this into a 500,
+    // and this line pins the failure to the upstream Jellyfin call.
+    log.error(
+      { err, kind, durationMs: Date.now() - startedAt },
+      "jellyfin library fetch failed"
+    );
+    throw err;
+  }
 }
 
 export function buildImageUrl(item: MediaItem): string | null {

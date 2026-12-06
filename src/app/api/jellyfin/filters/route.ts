@@ -1,5 +1,4 @@
 import { getFilters } from "@/server/controllers/filters.controller";
+import { withApiLogging } from "@/server/logging/api-logging";
 
-export async function GET(req: Request) {
-  return getFilters(req);
-}
+export const GET = withApiLogging(getFilters);

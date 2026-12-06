@@ -7,6 +7,19 @@ vi.mock("../services/media-picker.service", () => ({
   pickTitle: vi.fn(),
 }));
 
+const { mockLog } = vi.hoisted(() => ({
+  mockLog: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+vi.mock("../logging/api-logging", () => ({
+  getRequestLogger: () => mockLog,
+}));
+
 const mockPickTitle = vi.mocked(pickTitle);
 
 function result(overrides: Partial<PickTitleResult> = {}): PickTitleResult {
@@ -148,5 +161,48 @@ describe("pick controller", () => {
     const res2 = await pick(req({}));
     expect(res2.status).toBe(500);
     expect(await res2.json()).toEqual({ error: "Unknown error" });
+  });
+
+  it("logs the pick outcome (without the excluded ids themselves)", async () => {
+    await pick(req({ kind: "movie", genres: ["Drama"], excludeIds: ["m1", "s1"] }));
+
+    expect(mockLog.debug).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "movie",
+        filters: { genres: ["Drama"] },
+        excludeCount: 2,
+      }),
+      "pick requested"
+    );
+    expect(mockLog.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "movie",
+        pickId: "m1",
+        pickName: "Movie One",
+        totalMatched: 3,
+        excludedCount: 2,
+        durationMs: expect.any(Number),
+      }),
+      "pick completed"
+    );
+    // The picked id is logged on purpose; the excluded ids are not.
+    expect(JSON.stringify(mockLog.info.mock.calls)).not.toContain('"s1"');
+    expect(JSON.stringify(mockLog.debug.mock.calls)).not.toContain('"m1"');
+    expect(JSON.stringify(mockLog.debug.mock.calls)).not.toContain('"s1"');
+  });
+
+  it("logs errors with the original error before mapping them to a 500", async () => {
+    const failure = new Error("jellyfin down");
+    mockPickTitle.mockRejectedValue(failure);
+    await pick(req({}));
+
+    expect(mockLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        err: failure,
+        error: "jellyfin down",
+        durationMs: expect.any(Number),
+      }),
+      "pick request failed"
+    );
   });
 });
