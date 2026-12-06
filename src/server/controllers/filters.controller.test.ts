@@ -6,6 +6,19 @@ vi.mock("../services/media-picker.service", () => ({
   getFilterOptions: vi.fn(),
 }));
 
+const { mockLog } = vi.hoisted(() => ({
+  mockLog: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+vi.mock("../logging/api-logging", () => ({
+  getRequestLogger: () => mockLog,
+}));
+
 const mockGetFilterOptions = vi.mocked(getFilterOptions);
 
 const options = {
@@ -60,5 +73,31 @@ describe("getFilters controller", () => {
     const res = await getFilters(req("/api/jellyfin/filters"));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "Unknown error" });
+  });
+
+  it("logs the loaded filter total on success", async () => {
+    await getFilters(req("/api/jellyfin/filters?type=series"));
+    expect(mockLog.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "series",
+        total: 2,
+        durationMs: expect.any(Number),
+      }),
+      "filters loaded"
+    );
+  });
+
+  it("logs the original error on failure", async () => {
+    const failure = new Error("jellyfin down");
+    mockGetFilterOptions.mockRejectedValue(failure);
+    await getFilters(req("/api/jellyfin/filters"));
+    expect(mockLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        err: failure,
+        error: "jellyfin down",
+        durationMs: expect.any(Number),
+      }),
+      "filters request failed"
+    );
   });
 });

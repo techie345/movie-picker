@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { mediaKindLabels, parseMediaKind, type MediaPickFilters } from "@/lib/media";
+import { getRequestLogger } from "../logging/api-logging";
 import { pickTitle } from "../services/media-picker.service";
 
 /**
@@ -51,12 +52,34 @@ function sanitizeFilters(body: Record<string, unknown>): MediaPickFilters {
 }
 
 export async function pick(req: Request): Promise<NextResponse> {
+  const log = getRequestLogger();
+  const startedAt = Date.now();
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const kind = parseMediaKind(body.kind ?? body.type);
-    const result = await pickTitle(kind, sanitizeFilters(body));
+    const filters = sanitizeFilters(body);
+    // Log the filters and how many ids were excluded, never the ids themselves.
+    const { excludeIds, ...publicFilters } = filters;
+    const excludeCount = excludeIds?.length ?? 0;
+    log.debug({ kind, filters: publicFilters, excludeCount }, "pick requested");
+
+    const result = await pickTitle(kind, filters);
+    const durationMs = Date.now() - startedAt;
 
     if (!result.pick) {
+      log.info(
+        {
+          kind,
+          filters: publicFilters,
+          excludeCount,
+          totalMatched: result.totalMatched,
+          excludedCount: result.excludedCount,
+          matchedCount: result.matchedCount,
+          pick: null,
+          durationMs,
+        },
+        "pick completed without a match"
+      );
       const { plural } = mediaKindLabels(kind);
       const message =
         result.totalMatched > 0 && result.excludedCount > 0
@@ -65,9 +88,27 @@ export async function pick(req: Request): Promise<NextResponse> {
       return NextResponse.json({ ...result, message });
     }
 
+    log.info(
+      {
+        kind,
+        filters: publicFilters,
+        excludeCount,
+        totalMatched: result.totalMatched,
+        excludedCount: result.excludedCount,
+        matchedCount: result.matchedCount,
+        pickId: result.pick.Id,
+        pickName: result.pick.Name,
+        durationMs,
+      },
+      "pick completed"
+    );
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
+    log.error(
+      { err, durationMs: Date.now() - startedAt, error: message },
+      "pick request failed"
+    );
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

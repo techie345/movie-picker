@@ -42,6 +42,7 @@ Set these in `.env.local` (see `.env.example`):
 | `JELLYFIN_SERVER_URL` | Base URL of your Jellyfin server, e.g. `http://localhost:8096` |
 | `JELLYFIN_API_KEY`    | API key from Jellyfin Dashboard → API Keys              |
 | `JELLYFIN_USER_ID`    | _(Optional)_ restrict library queries to one user       |
+| `LOG_LEVEL`           | _(Optional)_ `trace\|debug\|info\|warn\|error\|fatal\|silent`; defaults to `debug` in development, `info` in production |
 
 The API key stays server-side; the browser only talks to this app's API
 routes.
@@ -68,6 +69,40 @@ suggesting a repeat.
   match counts, the number of titles excluded via `excludeIds`, and
   matches grouped by genre/decade/rating.
 
+## Logging
+
+Server-side code logs with [Pino](https://getpino.io) as structured JSON
+(one object per line) on stdout, so the logs show up wherever the server
+output goes — your terminal under `npm run dev`, `docker logs -f
+movie-picker`, or the **Logs** view for the container on Unraid
+(Docker tab → container icon → Logs).
+
+Each API request gets a correlation `requestId` (also returned in the
+`x-request-id` response header) shared by all of that request's lines:
+
+- `api request received` (debug) and `api request completed` with
+  `status` + `durationMs` (info, or warn/error for 4xx/5xx responses);
+- domain lines such as `pick completed` (kind, filters, how many titles
+  matched/were excluded, and the title picked — excluded ids themselves
+  are only ever counted, never logged) and `filters loaded`;
+- `jellyfin library fetch started/completed/failed` for the upstream
+  Jellyfin call, with item count and timing;
+- failures at `error` level with the original error and stack.
+
+Example (wrapped for readability):
+
+```json
+{"level":"info","service":"movie-picker","requestId":"…","method":"POST","route":"/api/jellyfin/pick","kind":"movie","pickName":"Movie One","matchedCount":42,"durationMs":123,"msg":"pick completed"}
+```
+
+Errors are serialized through an allowlist (type/message/stack/
+code/status only), so Jellyfin SDK failures never dump their request
+config or `Authorization` header — which carries the API key — into
+the logs; direct secret-shaped fields are redacted as well. Set
+`LOG_LEVEL=debug` (e.g. as a container environment
+variable on Unraid) for the verbose request/Jellyfin lines; the default
+`info` in production already includes request completions and errors.
+
 ## Project structure
 
 ```
@@ -89,6 +124,9 @@ src/
       media-picker.service.ts      filtering, exclusion, grouping, random pick
     jellyfin/
       jellyfin-client.ts           Jellyfin SDK config, library fetch, DTO mapping
+    logging/
+      logger.ts                    Pino logger (LOG_LEVEL, JSON to stdout)
+      api-logging.ts               per-request logger + withApiLogging wrapper
 ```
 
 ## Scripts

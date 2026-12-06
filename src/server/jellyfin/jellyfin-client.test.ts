@@ -5,6 +5,18 @@ import { buildImageUrl, fetchItems } from "./jellyfin-client";
 
 const { mockGetItems } = vi.hoisted(() => ({ mockGetItems: vi.fn() }));
 
+const { mockFetchLog, mockRequestLog } = vi.hoisted(() => {
+  const fetchLog = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  return {
+    mockFetchLog: fetchLog,
+    mockRequestLog: { child: vi.fn(() => fetchLog) },
+  };
+});
+
+vi.mock("../logging/api-logging", () => ({
+  getRequestLogger: () => mockRequestLog,
+}));
+
 vi.mock("@jellyfin/sdk", () => ({
   Jellyfin: class {
     createApi() {
@@ -131,6 +143,36 @@ describe("fetchItems", () => {
 
     mockGetItems.mockResolvedValue({ data: {} });
     expect(await fetchItems("movie")).toEqual([]);
+  });
+
+  it("logs library fetch timing and item count", async () => {
+    mockGetItems.mockResolvedValue({ data: { Items: [movieDto] } });
+    await fetchItems("movie");
+
+    expect(mockRequestLog.child).toHaveBeenCalledWith({ component: "jellyfin" });
+    expect(mockFetchLog.debug).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "movie",
+        itemCount: 1,
+        durationMs: expect.any(Number),
+      }),
+      "jellyfin library fetch completed"
+    );
+  });
+
+  it("logs an upstream failure and rethrows it for the controller", async () => {
+    const failure = new Error("jellyfin unreachable");
+    mockGetItems.mockRejectedValue(failure);
+
+    await expect(fetchItems("series")).rejects.toThrow("jellyfin unreachable");
+    expect(mockFetchLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        err: failure,
+        kind: "series",
+        durationMs: expect.any(Number),
+      }),
+      "jellyfin library fetch failed"
+    );
   });
 });
 
