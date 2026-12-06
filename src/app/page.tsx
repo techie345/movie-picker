@@ -10,8 +10,9 @@ export default function Home() {
             Movie Picker
           </h1>
           <p className="max-w-2xl text-base text-zinc-600 dark:text-zinc-400">
-            Connects to your Jellyfin server, asks a few questions about what you want to watch, and picks an option
-            from matching movies grouped by metadata.
+            Connects to your Jellyfin server, asks a few questions about what you want to watch, and picks a movie or
+            TV show from matching titles grouped by metadata. Titles you mark as watched are saved in your browser
+            and won&apos;t be suggested again.
           </p>
         </header>
         <MoviePicker />
